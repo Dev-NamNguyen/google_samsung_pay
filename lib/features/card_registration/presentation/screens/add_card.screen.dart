@@ -19,12 +19,49 @@ class AddCardScreen extends StatefulWidget {
   State<AddCardScreen> createState() => _AddCardScreenState();
 }
 
-class _AddCardScreenState extends State<AddCardScreen> {
+class _AddCardScreenState extends State<AddCardScreen>
+    with SingleTickerProviderStateMixin {
   final _numberCtrl =
       TextEditingController(text: '4242 4242 4242 4242');
   final _nameCtrl = TextEditingController(text: 'SOPHIA');
   final _expiryCtrl = TextEditingController(text: '12/28');
   final _cvvCtrl = TextEditingController();
+
+  // Hiệu ứng xòe thẻ kiểu clip "acre" (giống màn 05): 3 thẻ bắt đầu
+  // chồng khít, nghiêng 3D, rồi tách ra theo chiều dọc với độ nảy lò xo
+  // (easeOutBack). Thẻ mới đi trước, Visa rồi Mastercard theo sau.
+  late final AnimationController _fanController;
+  late final Animation<double> _newFan;
+  late final Animation<double> _visaFan;
+  late final Animation<double> _mcFan;
+
+  @override
+  void initState() {
+    super.initState();
+    _fanController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _newFan = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _fanController,
+        curve: const Interval(0.0, 0.7, curve: Curves.easeOutBack),
+      ),
+    );
+    _visaFan = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _fanController,
+        curve: const Interval(0.15, 0.85, curve: Curves.easeOutBack),
+      ),
+    );
+    _mcFan = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _fanController,
+        curve: const Interval(0.3, 1.0, curve: Curves.easeOutBack),
+      ),
+    );
+    _fanController.forward();
+  }
 
   String get _displayNumber {
     final digits = _numberCtrl.text.replaceAll(RegExp(r'\D'), '');
@@ -45,6 +82,7 @@ class _AddCardScreenState extends State<AddCardScreen> {
 
   @override
   void dispose() {
+    _fanController.dispose();
     _numberCtrl.dispose();
     _nameCtrl.dispose();
     _expiryCtrl.dispose();
@@ -87,21 +125,67 @@ class _AddCardScreenState extends State<AddCardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          WhiteCard(
-            brand: isMastercard ? 'mastercard' : 'visa',
-            last4: _numberCtrl.text.replaceAll(RegExp(r'\D'), '').length >= 4
-                ? _numberCtrl.text
-                    .replaceAll(RegExp(r'\D'), '')
-                    .substring(
-                        _numberCtrl.text.replaceAll(RegExp(r'\D'), '').length -
-                            4)
-                : '••••',
-            cardNumber: _displayNumber,
-            holder: _nameCtrl.text.isEmpty
-                ? 'SOPHIA'
-                : _nameCtrl.text.toUpperCase(),
-            expiry:
-                _expiryCtrl.text.isEmpty ? 'MM/YY' : _expiryCtrl.text,
+          // Stack 3 thẻ xòe kiểu clip: thẻ mới đang gõ nằm trên cùng (live
+          // preview), 2 thẻ đã lưu (Visa 4242, Mastercard 5588) mờ đi
+          // nằm sau, xòe xuống dưới mỗi thẻ 36px khi mở màn.
+          SizedBox(
+            height: 200 + 2 * 36,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                _fanStackCard(
+                  animation: _mcFan,
+                  dx: -10,
+                  dy: 72,
+                  child: const WhiteCard(
+                    brand: 'mastercard',
+                    last4: '5588',
+                    cardNumber: '5588 •••• •••• 5588',
+                    holder: 'SOPHIA',
+                    expiry: '12/28',
+                    dimmed: true,
+                  ),
+                ),
+                _fanStackCard(
+                  animation: _visaFan,
+                  dx: 10,
+                  dy: 36,
+                  child: const WhiteCard(
+                    brand: 'visa',
+                    last4: '4242',
+                    cardNumber: '4242 •••• •••• 4242',
+                    holder: 'SOPHIA',
+                    expiry: '12/28',
+                    dimmed: true,
+                  ),
+                ),
+                _fanStackCard(
+                  animation: _newFan,
+                  dx: 0,
+                  dy: 0,
+                  child: WhiteCard(
+                    brand: isMastercard ? 'mastercard' : 'visa',
+                    last4: _numberCtrl.text
+                                .replaceAll(RegExp(r'\D'), '')
+                                .length >=
+                            4
+                        ? _numberCtrl.text
+                            .replaceAll(RegExp(r'\D'), '')
+                            .substring(_numberCtrl.text
+                                    .replaceAll(RegExp(r'\D'), '')
+                                    .length -
+                                4)
+                        : '••••',
+                    cardNumber: _displayNumber,
+                    holder: _nameCtrl.text.isEmpty
+                        ? 'SOPHIA'
+                        : _nameCtrl.text.toUpperCase(),
+                    expiry:
+                        _expiryCtrl.text.isEmpty ? 'MM/YY' : _expiryCtrl.text,
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: AppSpacing.section),
           const SectionLabel('SỐ THẺ'),
@@ -179,12 +263,52 @@ class _AddCardScreenState extends State<AddCardScreen> {
             children: [
               Icon(Icons.lock_outline, size: 16, color: AppColors.greyText),
               SizedBox(width: 6),
-              Text('Thông tin thẻ được mã hóa an toàn',
-                  style: TextStyle(fontSize: 13, color: AppColors.greyText)),
+              // Chữ co lại (xuống 2 dòng nếu hẹp) thay vì tràn Row.
+              Flexible(
+                child: Text('Thông tin thẻ được mã hóa an toàn',
+                    style:
+                        TextStyle(fontSize: 13, color: AppColors.greyText)),
+              ),
             ],
           ),
         ],
       ),
+    );
+  }
+
+  // Một thẻ trong stack xòe: lúc bắt đầu (t = 0) thẻ ở đúng vị trí thẻ
+  // trên cùng (chồng khít), nghiêng 3D 0.45 rad, nhỏ lại 0.94 và mờ dần;
+  // lúc xong (t = 1) trượt tới vị trí xòe (dx, dy), còn nghiêng nhẹ
+  // 0.06 rad như clip. easeOutBack làm t vượt nhẹ qua 1 nên thẻ nảy qua
+  // vị trí cuối một chút rồi mới ổn định — kiểu lò xo giảm chấn.
+  Widget _fanStackCard({
+    required Animation<double> animation,
+    required double dx,
+    required double dy,
+    required Widget child,
+  }) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, child) {
+        final t = animation.value;
+        final away = 1 - t;
+        final matrix = Matrix4.identity()
+          ..setEntry(3, 2, 0.0016)
+          ..rotateX(away * 0.45 + 0.06)
+          ..scale(0.94 + 0.06 * t);
+        return Transform.translate(
+          offset: Offset(dx * t, dy * t),
+          child: Transform(
+            transform: matrix,
+            alignment: Alignment.center,
+            child: Opacity(
+              opacity: (t / 0.4).clamp(0.0, 1.0),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: child,
     );
   }
 }

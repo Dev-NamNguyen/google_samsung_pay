@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_samsung_pay/core/routes/route_names.dart';
 import 'package:google_samsung_pay/core/widgets/organisms/card_widgets.dart';
+import 'package:google_samsung_pay/features/card_registration/presentation/provider/card.provider.dart';
 import 'package:google_samsung_pay/features/payment/presentation/provider/payment.provider.dart';
 import 'package:google_samsung_pay/main.dart';
 import 'package:provider/provider.dart';
@@ -99,6 +100,43 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Visa •• 4242 (mặc định)'), findsOneWidget);
     expect(find.text('Mastercard •• 5588'), findsOneWidget);
+    expect(errors, isEmpty);
+  });
+
+  // Hồi quy stack xòe thẻ màn 02 (kiểu clip "acre", giống màn 05): 3 thẻ
+  // bắt đầu chồng khít, nghiêng 3D, rồi tách ra theo chiều dọc với độ nảy
+  // lò xo — thẻ mới đang gõ nằm trên cùng (live preview), Visa 4242 và
+  // Mastercard 5588 đã lưu mờ đi nằm sau, mỗi thẻ xòe xuống 36px.
+  testWidgets('Add card screen fans out 3 cards without overflow',
+      (WidgetTester tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final oldOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.toString().contains('overflow')) errors.add(details);
+    };
+    addTearDown(() => FlutterError.onError = oldOnError);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ...CoreProvider.coreProviders,
+          ...CardProvider.cardProviders,
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigatorKey.currentState!.pushNamed(RouteNames.addCard);
+    await tester.pump(); // bắt đầu animation xòe
+    await tester.pump(const Duration(milliseconds: 300)); // giữa animation
+    await tester.pump(const Duration(milliseconds: 600)); // qua 900ms
+    await tester.pumpAndSettle();
+    // Số thẻ mới xuất hiện 3 lần: Text preview trên thẻ, EditableText của
+    // ô nhập số thẻ, và hintText của ô đó (ẩn với opacity 0 nhưng vẫn có
+    // trong cây widget) — nên chỉ assert là có, không assert đúng 1.
+    expect(find.text('4242 4242 4242 4242'), findsWidgets); // thẻ mới
+    expect(find.text('4242 •••• •••• 4242'), findsOneWidget); // Visa đã lưu
+    expect(find.text('5588 •••• •••• 5588'), findsOneWidget); // MC đã lưu
     expect(errors, isEmpty);
   });
 }
