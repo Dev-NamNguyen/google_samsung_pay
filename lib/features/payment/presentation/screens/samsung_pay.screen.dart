@@ -19,7 +19,43 @@ class SamsungPayScreen extends StatefulWidget {
   State<SamsungPayScreen> createState() => _SamsungPayScreenState();
 }
 
-class _SamsungPayScreenState extends State<SamsungPayScreen> {
+class _SamsungPayScreenState extends State<SamsungPayScreen>
+    with SingleTickerProviderStateMixin {
+  // Hiệu ứng xòe thẻ kiểu đầu clip "acre" mà William gửi: 2 thẻ bắt đầu
+  // chồng khít, nghiêng 3D, rồi tách ra theo chiều dọc với độ nảy lò xo
+  // (easeOutBack: vượt nhẹ qua vị trí cuối rồi mới ổn định). Visa đi trước,
+  // Mastercard theo sau 150ms.
+  late final AnimationController _fanController;
+  late final Animation<double> _visaFan;
+  late final Animation<double> _mcFan;
+
+  @override
+  void initState() {
+    super.initState();
+    _fanController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+    _visaFan = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _fanController,
+        curve: const Interval(0.0, 0.75, curve: Curves.easeOutBack),
+      ),
+    );
+    _mcFan = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(
+        parent: _fanController,
+        curve: const Interval(0.15, 0.9, curve: Curves.easeOutBack),
+      ),
+    );
+    _fanController.forward();
+  }
+
+  @override
+  void dispose() {
+    _fanController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -58,13 +94,19 @@ class _SamsungPayScreenState extends State<SamsungPayScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text(
-                      'SAMSUNG Pay',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 0.5,
+                    // Flexible để không tràn trên máy hẹp: chữ co lại
+                    // (ellipsis) thay vì đẩy pill ra ngoài.
+                    const Flexible(
+                      child: Text(
+                        'SAMSUNG Pay',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.5,
+                        ),
                       ),
                     ),
                     Container(
@@ -89,20 +131,28 @@ class _SamsungPayScreenState extends State<SamsungPayScreen> {
           const SizedBox(height: AppSpacing.section),
           const SectionLabel('CHỌN THẺ'),
           const SizedBox(height: AppSpacing.option),
-          _cardOption(
-            brand: 'visa',
-            label: 'Visa •• 4242 (mặc định)',
-            sub: 'Mặc định',
-            selected: selected == 'visa',
-            onTap: () => vm.selectCard('4242'),
+          _fanCard(
+            animation: _visaFan,
+            direction: 1, // thẻ trên trượt xuống, chồng vào giữa
+            child: _cardOption(
+              brand: 'visa',
+              label: 'Visa •• 4242 (mặc định)',
+              sub: 'Mặc định',
+              selected: selected == 'visa',
+              onTap: () => vm.selectCard('4242'),
+            ),
           ),
           const SizedBox(height: AppSpacing.option),
-          _cardOption(
-            brand: 'mastercard',
-            label: 'Mastercard •• 5588',
-            sub: 'Thẻ phụ',
-            selected: selected == 'mastercard',
-            onTap: () => vm.selectCard('5588'),
+          _fanCard(
+            animation: _mcFan,
+            direction: -1, // thẻ dưới trượt lên, chồng vào giữa
+            child: _cardOption(
+              brand: 'mastercard',
+              label: 'Mastercard •• 5588',
+              sub: 'Thẻ phụ',
+              selected: selected == 'mastercard',
+              onTap: () => vm.selectCard('5588'),
+            ),
           ),
           const SizedBox(height: AppSpacing.section),
           Container(
@@ -114,8 +164,12 @@ class _SamsungPayScreenState extends State<SamsungPayScreen> {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('Số tiền thanh toán',
-                    style: TextStyle(color: AppColors.greyText)),
+                // Nhãn co lại (xuống 2 dòng nếu hẹp) thay vì tràn,
+                // số tiền bên phải giữ nguyên.
+                Flexible(
+                  child: Text('Số tiền thanh toán',
+                      style: TextStyle(color: AppColors.greyText)),
+                ),
                 Text(formatVnd(vm.order.payable),
                     style:
                         TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
@@ -124,6 +178,41 @@ class _SamsungPayScreenState extends State<SamsungPayScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  // Một thẻ trong hiệu ứng xòe: lúc bắt đầu (t = 0) thẻ trượt về phía thẻ
+  // còn lại 35% chiều cao, nghiêng 3D 0.45 rad (cạnh trên xa hơn, như clip),
+  // nhỏ lại 0.94 và mờ dần; lúc xong (t = 1) về đúng vị trí, hết nghiêng.
+  // easeOutBack làm t vượt nhẹ qua 1 nên thẻ nảy qua vị trí cuối một chút
+  // rồi mới ổn định — đúng kiểu lò xo giảm chấn trong clip.
+  Widget _fanCard({
+    required Animation<double> animation,
+    required double direction,
+    required Widget child,
+  }) {
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, child) {
+        final t = animation.value;
+        final away = 1 - t;
+        final matrix = Matrix4.identity()
+          ..setEntry(3, 2, 0.0016)
+          ..rotateX(away * 0.45)
+          ..scale(0.94 + 0.06 * t);
+        return FractionalTranslation(
+          translation: Offset(0, away * 0.35 * direction),
+          child: Transform(
+            transform: matrix,
+            alignment: Alignment.center,
+            child: Opacity(
+              opacity: (t / 0.4).clamp(0.0, 1.0),
+              child: child,
+            ),
+          ),
+        );
+      },
+      child: child,
     );
   }
 

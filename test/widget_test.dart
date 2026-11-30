@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_samsung_pay/core/routes/route_names.dart';
 import 'package:google_samsung_pay/core/widgets/organisms/card_widgets.dart';
+import 'package:google_samsung_pay/features/payment/presentation/provider/payment.provider.dart';
 import 'package:google_samsung_pay/main.dart';
+import 'package:provider/provider.dart';
 
 void main() {
   testWidgets('App boots to the 11-screen list', (WidgetTester tester) async {
@@ -59,6 +62,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('4'), findsWidgets);
     }
+    expect(errors, isEmpty);
+  });
+
+  // Hồi quy animation xòe thẻ màn 05 (kiểu clip "acre"): 2 thẻ bắt đầu
+  // chồng khít, nghiêng 3D, trượt về giữa rồi tách ra với độ nảy lò xo.
+  // Transform không đổi layout nên không được tràn hay lỗi trong lúc
+  // animation chạy — bơm từng khung giữa animation và bắt FlutterError.
+  testWidgets('Samsung Pay cards fan out without overflow',
+      (WidgetTester tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final oldOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.toString().contains('overflow')) errors.add(details);
+    };
+    addTearDown(() => FlutterError.onError = oldOnError);
+
+    // MyApp không tự kèm provider (main() mới bọc MultiProvider), nên test
+    // này bọc lại như main(): Core (BaseApiServices) + Payment
+    // (PaymentViewModel mà màn 05 watch). Không bọc thì màn 05 báo
+    // ProviderNotFoundError và test fail.
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ...CoreProvider.coreProviders,
+          ...PaymentProvider.paymentProviders,
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigatorKey.currentState!.pushNamed(RouteNames.samsungPay);
+    await tester.pump(); // bắt đầu animation xòe
+    await tester.pump(const Duration(milliseconds: 300)); // giữa animation
+    await tester.pump(const Duration(milliseconds: 600)); // qua 900ms
+    await tester.pumpAndSettle();
+    expect(find.text('Visa •• 4242 (mặc định)'), findsOneWidget);
+    expect(find.text('Mastercard •• 5588'), findsOneWidget);
     expect(errors, isEmpty);
   });
 }

@@ -97,12 +97,19 @@ class StepHeader extends StatelessWidget {
             ),
             if (flowLabel.isNotEmpty) ...[
               const SizedBox(width: 8),
-              Text(
-                flowLabel,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.greyText,
+              // Nhãn co lại (ellipsis) thay vì tràn trên máy hẹp — font
+              // test render tiếng Việt rộng gần gấp đôi Roboto nên không
+              // có Flexible là test báo overflow dù máy thật vẫn vừa.
+              Flexible(
+                child: Text(
+                  flowLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.greyText,
+                  ),
                 ),
               ),
             ],
