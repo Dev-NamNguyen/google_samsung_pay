@@ -127,35 +127,42 @@ class _AddCardScreenState extends State<AddCardScreen>
         children: [
           // Stack 3 thẻ xòe kiểu clip: thẻ mới đang gõ nằm trên cùng (live
           // preview), 2 thẻ đã lưu (Visa 4242, Mastercard 5588) mờ đi
-          // nằm sau, xòe xuống dưới mỗi thẻ 36px khi mở màn.
+          // nằm sau. Thẻ hẹp lại còn 300 (để có chỗ trượt ngang) rồi xòe
+          // CHÉO như clip: Visa xuống-phải, Mastercard xuống-trái, mỗi
+          // thẻ lệch ngang 36px + xuống 44px, xoay nhẹ như xòe bài.
           SizedBox(
-            height: 200 + 2 * 36,
+            height: 200 + 2 * 44 + 8,
             child: Stack(
               clipBehavior: Clip.none,
+              alignment: Alignment.topCenter,
               children: [
                 _fanStackCard(
                   animation: _mcFan,
-                  dx: -10,
-                  dy: 72,
+                  dx: -36,
+                  dy: 88,
+                  rz: -0.03,
                   child: const WhiteCard(
                     brand: 'mastercard',
                     last4: '5588',
                     cardNumber: '5588 •••• •••• 5588',
                     holder: 'SOPHIA',
                     expiry: '12/28',
+                    width: 300,
                     dimmed: true,
                   ),
                 ),
                 _fanStackCard(
                   animation: _visaFan,
-                  dx: 10,
-                  dy: 36,
+                  dx: 36,
+                  dy: 44,
+                  rz: 0.03,
                   child: const WhiteCard(
                     brand: 'visa',
                     last4: '4242',
                     cardNumber: '4242 •••• •••• 4242',
                     holder: 'SOPHIA',
                     expiry: '12/28',
+                    width: 300,
                     dimmed: true,
                   ),
                 ),
@@ -163,6 +170,7 @@ class _AddCardScreenState extends State<AddCardScreen>
                   animation: _newFan,
                   dx: 0,
                   dy: 0,
+                  rz: 0,
                   child: WhiteCard(
                     brand: isMastercard ? 'mastercard' : 'visa',
                     last4: _numberCtrl.text
@@ -182,6 +190,7 @@ class _AddCardScreenState extends State<AddCardScreen>
                         : _nameCtrl.text.toUpperCase(),
                     expiry:
                         _expiryCtrl.text.isEmpty ? 'MM/YY' : _expiryCtrl.text,
+                    width: 300,
                   ),
                 ),
               ],
@@ -278,13 +287,15 @@ class _AddCardScreenState extends State<AddCardScreen>
 
   // Một thẻ trong stack xòe: lúc bắt đầu (t = 0) thẻ ở đúng vị trí thẻ
   // trên cùng (chồng khít), nghiêng 3D 0.45 rad, nhỏ lại 0.94 và mờ dần;
-  // lúc xong (t = 1) trượt tới vị trí xòe (dx, dy), còn nghiêng nhẹ
-  // 0.06 rad như clip. easeOutBack làm t vượt nhẹ qua 1 nên thẻ nảy qua
-  // vị trí cuối một chút rồi mới ổn định — kiểu lò xo giảm chấn.
+  // lúc xong (t = 1) trượt tới vị trí xòe (dx, dy) và xoay nhẹ (rz) như
+  // xòe bài, còn nghiêng nhẹ 0.06 rad như clip. easeOutBack làm t vượt
+  // nhẹ qua 1 nên thẻ nảy qua vị trí cuối một chút rồi mới ổn định —
+  // kiểu lò xo giảm chấn.
   Widget _fanStackCard({
     required Animation<double> animation,
     required double dx,
     required double dy,
+    required double rz,
     required Widget child,
   }) {
     return AnimatedBuilder(
@@ -295,6 +306,7 @@ class _AddCardScreenState extends State<AddCardScreen>
         final matrix = Matrix4.identity()
           ..setEntry(3, 2, 0.0016)
           ..rotateX(away * 0.45 + 0.06)
+          ..rotateZ(rz * t)
           ..scale(0.94 + 0.06 * t);
         return Transform.translate(
           offset: Offset(dx * t, dy * t),

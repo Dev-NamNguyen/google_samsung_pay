@@ -104,9 +104,10 @@ void main() {
   });
 
   // Hồi quy stack xòe thẻ màn 02 (kiểu clip "acre", giống màn 05): 3 thẻ
-  // bắt đầu chồng khít, nghiêng 3D, rồi tách ra theo chiều dọc với độ nảy
-  // lò xo — thẻ mới đang gõ nằm trên cùng (live preview), Visa 4242 và
-  // Mastercard 5588 đã lưu mờ đi nằm sau, mỗi thẻ xòe xuống 36px.
+  // bắt đầu chồng khít, nghiêng 3D, rồi xòe CHÉO với độ nảy lò xo —
+  // thẻ mới đang gõ nằm trên cùng (live preview), Visa 4242 xuống-phải,
+  // Mastercard 5588 xuống-trái (mỗi thẻ lệch ngang 36px + xuống 44px),
+  // 2 thẻ đã lưu mờ đi nằm sau.
   testWidgets('Add card screen fans out 3 cards without overflow',
       (WidgetTester tester) async {
     final errors = <FlutterErrorDetails>[];
