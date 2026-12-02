@@ -140,4 +140,57 @@ void main() {
     expect(find.text('5588 •••• •••• 5588'), findsOneWidget); // MC đã lưu
     expect(errors, isEmpty);
   });
+
+  // Hồi quy giữ-xoay thẻ màn 02: giữ thẻ mới kéo để nghiêng 3D theo tay,
+  // buông ra lò xo trở về trạng thái bình thường (ma trận Transform về
+  // lại đúng ma trận lúc nghỉ — identity + perspective).
+  testWidgets('Hold card to tilt it, release springs back to normal',
+      (WidgetTester tester) async {
+    final restMatrix = Matrix4.identity()..setEntry(3, 2, 0.0016);
+    bool isAtRest(Matrix4 m) {
+      for (var i = 0; i < 16; i++) {
+        if ((m.storage[i] - restMatrix.storage[i]).abs() > 1e-6) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    final errors = <FlutterErrorDetails>[];
+    final oldOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.toString().contains('overflow')) errors.add(details);
+    };
+    addTearDown(() => FlutterError.onError = oldOnError);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ...CoreProvider.coreProviders,
+          ...CardProvider.cardProviders,
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigatorKey.currentState!.pushNamed(RouteNames.addCard);
+    await tester.pumpAndSettle();
+
+    final tiltFinder = find.byKey(const Key('hold-tilt'));
+    expect(tiltFinder, findsOneWidget);
+    Matrix4 tiltMatrix() => tester.widget<Transform>(tiltFinder).transform;
+    expect(isAtRest(tiltMatrix()), isTrue);
+
+    // Giữ thẻ kéo chéo: nghiêng 3D theo tay.
+    final gesture = await tester.startGesture(tester.getCenter(tiltFinder));
+    await gesture.moveBy(const Offset(60, -40));
+    await tester.pump();
+    expect(isAtRest(tiltMatrix()), isFalse);
+
+    // Buông ra: lò xo trở về trạng thái bình thường.
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(isAtRest(tiltMatrix()), isTrue);
+    expect(errors, isEmpty);
+  });
 }

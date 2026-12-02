@@ -20,7 +20,7 @@ class AddCardScreen extends StatefulWidget {
 }
 
 class _AddCardScreenState extends State<AddCardScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _numberCtrl =
       TextEditingController(text: '4242 4242 4242 4242');
   final _nameCtrl = TextEditingController(text: 'SOPHIA');
@@ -34,6 +34,15 @@ class _AddCardScreenState extends State<AddCardScreen>
   late final Animation<double> _newFan;
   late final Animation<double> _visaFan;
   late final Animation<double> _mcFan;
+
+  // Giữ thẻ để xoay xem: kéo để nghiêng 3D, buông ra lò xo trở về 0.
+  double _dragTiltX = 0.0;
+  double _dragTiltY = 0.0;
+  double _releaseTiltX = 0.0;
+  double _releaseTiltY = 0.0;
+  bool _holdingCard = false;
+  late final AnimationController _releaseController;
+  late final Animation<double> _releaseAnim;
 
   @override
   void initState() {
@@ -61,6 +70,46 @@ class _AddCardScreenState extends State<AddCardScreen>
       ),
     );
     _fanController.forward();
+
+    // Animation buông tay: từ độ nghiêng lúc buông trở về 0 với độ nảy
+    // lò xo (elasticOut: vượt nhẹ qua 0 rồi mới ổn định).
+    _releaseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
+    _releaseAnim = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(parent: _releaseController, curve: Curves.elasticOut),
+    );
+  }
+
+  void _onCardPanDown(DragDownDetails details) {
+    setState(() {
+      // Giữ lại đúng độ nghiêng lúc chạm vào (kể cả khi đang nảy về),
+      // rồi dừng animation trở về để tay cầm quyền điều khiển.
+      final k = 1 - _releaseAnim.value;
+      _dragTiltX = _releaseTiltX * k;
+      _dragTiltY = _releaseTiltY * k;
+      _releaseController.stop();
+      _releaseController.value = 0;
+      _holdingCard = true;
+    });
+  }
+
+  void _onCardPanUpdate(DragUpdateDetails details) {
+    setState(() {
+      // Kéo ngang xoay thẻ qua lại (trục Y), kéo dọc nghiêng lên xuống
+      // (trục X). Giới hạn ±0.6 rad để thẻ không lật quá đà.
+      _dragTiltY = (_dragTiltY + details.delta.dx * 0.005).clamp(-0.6, 0.6);
+      _dragTiltX = (_dragTiltX - details.delta.dy * 0.005).clamp(-0.6, 0.6);
+    });
+  }
+
+  void _releaseCard() {
+    if (!_holdingCard) return;
+    _releaseTiltX = _dragTiltX;
+    _releaseTiltY = _dragTiltY;
+    _holdingCard = false;
+    _releaseController.forward(from: 0);
   }
 
   String get _displayNumber {
@@ -83,6 +132,7 @@ class _AddCardScreenState extends State<AddCardScreen>
   @override
   void dispose() {
     _fanController.dispose();
+    _releaseController.dispose();
     _numberCtrl.dispose();
     _nameCtrl.dispose();
     _expiryCtrl.dispose();
@@ -171,26 +221,58 @@ class _AddCardScreenState extends State<AddCardScreen>
                   dx: 0,
                   dy: 0,
                   rz: 0,
-                  child: WhiteCard(
-                    brand: isMastercard ? 'mastercard' : 'visa',
-                    last4: _numberCtrl.text
-                                .replaceAll(RegExp(r'\D'), '')
-                                .length >=
-                            4
-                        ? _numberCtrl.text
-                            .replaceAll(RegExp(r'\D'), '')
-                            .substring(_numberCtrl.text
+                  // Giữ thẻ mới để xoay xem: kéo nghiêng 3D theo tay,
+                  // buông ra lò xo trở về trạng thái bình thường.
+                  child: GestureDetector(
+                    onPanDown: _onCardPanDown,
+                    onPanUpdate: _onCardPanUpdate,
+                    onPanEnd: (_) => _releaseCard(),
+                    onPanCancel: _releaseCard,
+                    child: AnimatedBuilder(
+                      animation: _releaseController,
+                      builder: (context, child) {
+                        final returning =
+                            _releaseController.value > 0 && !_holdingCard;
+                        final k =
+                            returning ? 1 - _releaseAnim.value : 1.0;
+                        final tiltX =
+                            returning ? _releaseTiltX * k : _dragTiltX;
+                        final tiltY =
+                            returning ? _releaseTiltY * k : _dragTiltY;
+                        return Transform(
+                          key: const Key('hold-tilt'),
+                          transform: Matrix4.identity()
+                            ..setEntry(3, 2, 0.0016)
+                            ..rotateX(tiltX)
+                            ..rotateY(tiltY)
+                            ..scale(_holdingCard ? 1.03 : 1.0),
+                          alignment: Alignment.center,
+                          child: child,
+                        );
+                      },
+                      child: WhiteCard(
+                        brand: isMastercard ? 'mastercard' : 'visa',
+                        last4: _numberCtrl.text
                                     .replaceAll(RegExp(r'\D'), '')
-                                    .length -
-                                4)
-                        : '••••',
-                    cardNumber: _displayNumber,
-                    holder: _nameCtrl.text.isEmpty
-                        ? 'SOPHIA'
-                        : _nameCtrl.text.toUpperCase(),
-                    expiry:
-                        _expiryCtrl.text.isEmpty ? 'MM/YY' : _expiryCtrl.text,
-                    width: 300,
+                                    .length >=
+                                4
+                            ? _numberCtrl.text
+                                .replaceAll(RegExp(r'\D'), '')
+                                .substring(_numberCtrl.text
+                                        .replaceAll(RegExp(r'\D'), '')
+                                        .length -
+                                    4)
+                            : '••••',
+                        cardNumber: _displayNumber,
+                        holder: _nameCtrl.text.isEmpty
+                            ? 'SOPHIA'
+                            : _nameCtrl.text.toUpperCase(),
+                        expiry: _expiryCtrl.text.isEmpty
+                            ? 'MM/YY'
+                            : _expiryCtrl.text,
+                        width: 300,
+                      ),
+                    ),
                   ),
                 ),
               ],
