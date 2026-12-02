@@ -312,4 +312,48 @@ void main() {
     expect(find.byKey(const Key('card-back')), findsNothing);
     expect(errors, isEmpty);
   });
+
+  // Hồi quy vuốt nhanh (flick) màn 02: vuốt nhanh qua thẻ thì lật luôn
+  // sang mặt kia mà không cần kéo hết quãng đường; vuốt ngược lại thì
+  // lật về. Dùng flingFrom với tâm thẻ đã lấy từ trước (getCenter trên
+  // Transform đã lật sẽ trả về điểm lệch).
+  testWidgets('Flick the card to flip it to the other side',
+      (WidgetTester tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final oldOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.toString().contains('overflow')) errors.add(details);
+    };
+    addTearDown(() => FlutterError.onError = oldOnError);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ...CoreProvider.coreProviders,
+          ...CardProvider.cardProviders,
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigatorKey.currentState!.pushNamed(RouteNames.addCard);
+    await tester.pumpAndSettle();
+
+    final tiltFinder = find.byKey(const Key('hold-tilt'));
+    expect(tiltFinder, findsOneWidget);
+    final cardCenter = tester.getCenter(tiltFinder);
+    final backFinder = find.byKey(const Key('card-back'));
+    expect(backFinder, findsNothing);
+
+    // Vuốt nhanh sang phải (1000px/s > ngưỡng 600): lật sang mặt sau.
+    await tester.flingFrom(cardCenter, const Offset(200, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(backFinder, findsOneWidget);
+
+    // Vuốt nhanh sang trái: lật về mặt trước.
+    await tester.flingFrom(cardCenter, const Offset(-200, 0), 1000);
+    await tester.pumpAndSettle();
+    expect(backFinder, findsNothing);
+    expect(errors, isEmpty);
+  });
 }

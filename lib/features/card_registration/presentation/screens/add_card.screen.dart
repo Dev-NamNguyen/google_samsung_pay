@@ -112,13 +112,21 @@ class _AddCardScreenState extends State<AddCardScreen>
     });
   }
 
-  void _releaseCard() {
+  void _releaseCard([double velocityX = 0]) {
     if (!_holdingCard) return;
     // Buông tay: nảy về mặt gần nhất — bội số của π gần nhất (0, ±π,
-    // ±2π, ...): mặt trước hay sau tùy theo đã xoay tới đâu. Nghiêng
-    // dọc luôn về 0.
+    // ±2π, ...). Vuốt nhanh (flick, |vận tốc| > 600px/s) thì lật luôn
+    // sang mặt kia theo hướng vuốt, nhanh hơn (450ms thay vì 700ms).
+    // Nghiêng dọc luôn về 0.
     _releaseFromFlip = _flipAngle;
-    _releaseToFlip = (_flipAngle / pi).round() * pi;
+    if (velocityX.abs() > 600) {
+      final dir = velocityX > 0 ? 1 : -1;
+      _releaseToFlip = ((_flipAngle / pi).round() + dir) * pi;
+      _releaseController.duration = const Duration(milliseconds: 450);
+    } else {
+      _releaseToFlip = (_flipAngle / pi).round() * pi;
+      _releaseController.duration = const Duration(milliseconds: 700);
+    }
     _releaseTiltX = _dragTiltX;
     _holdingCard = false;
     _releaseController.forward(from: 0);
@@ -241,11 +249,13 @@ class _AddCardScreenState extends State<AddCardScreen>
                   rz: 0,
                   // Giữ thẻ mới để xoay xem: kéo nghiêng 3D theo tay, kéo
                   // đủ xa thì lật hẳn ra mặt sau; buông ra lò xo trở về
-                  // mặt gần nhất (trước hoặc sau).
+                  // mặt gần nhất (trước hoặc sau). Vuốt nhanh thì lật
+                  // luôn sang mặt kia, không cần kéo hết quãng đường.
                   child: GestureDetector(
                     onPanDown: _onCardPanDown,
                     onPanUpdate: _onCardPanUpdate,
-                    onPanEnd: (_) => _releaseCard(),
+                    onPanEnd: (details) => _releaseCard(
+                        details.velocity.pixelsPerSecond.dx),
                     onPanCancel: _releaseCard,
                     child: AnimatedBuilder(
                       animation: _releaseController,
