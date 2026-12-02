@@ -38,10 +38,11 @@ class _AddCardScreenState extends State<AddCardScreen>
   late final Animation<double> _mcFan;
 
   // Giữ thẻ để xoay xem: kéo để nghiêng 3D, buông ra lò xo trở về mặt
-  // gần nhất (trước 0 hoặc sau ±π). Kéo ngang quay quanh trục Y — kéo
-  // ít thì nghiêng, kéo đủ xa thì lật hẳn ra mặt sau.
+  // gần nhất (trước hoặc sau, bội số của π). Kéo ngang quay quanh trục
+  // Y không giới hạn — kéo ít thì nghiêng, kéo xa thì lật ra sau, kéo
+  // tiếp thì xoay đủ 360° về lại mặt trước, bao nhiêu vòng cũng được.
   double _dragTiltX = 0.0;
-  double _flipAngle = 0.0; // góc quay quanh trục Y, [-π, π]; ±π = mặt sau
+  double _flipAngle = 0.0; // góc quay quanh trục Y, không giới hạn
   double _releaseTiltX = 0.0;
   double _releaseFromFlip = 0.0;
   double _releaseToFlip = 0.0;
@@ -103,20 +104,21 @@ class _AddCardScreenState extends State<AddCardScreen>
 
   void _onCardPanUpdate(DragUpdateDetails details) {
     setState(() {
-      // Kéo ngang quay thẻ quanh trục Y (kéo ít nghiêng, kéo xa lật hẳn
-      // ra sau, tối đa 180°); kéo dọc nghiêng lên xuống, giới hạn ±0.6.
-      _flipAngle = (_flipAngle + details.delta.dx * 0.005).clamp(-pi, pi);
+      // Kéo ngang quay thẻ quanh trục Y không giới hạn (kéo ít nghiêng,
+      // kéo xa lật ra sau, kéo tiếp xoay đủ 360°); kéo dọc nghiêng lên
+      // xuống, giới hạn ±0.6.
+      _flipAngle += details.delta.dx * 0.005;
       _dragTiltX = (_dragTiltX - details.delta.dy * 0.005).clamp(-0.6, 0.6);
     });
   }
 
   void _releaseCard() {
     if (!_holdingCard) return;
-    // Buông tay: nảy về mặt gần nhất — quá 90° thì về mặt sau (±π),
-    // chưa tới thì về mặt trước (0). Nghiêng dọc luôn về 0.
+    // Buông tay: nảy về mặt gần nhất — bội số của π gần nhất (0, ±π,
+    // ±2π, ...): mặt trước hay sau tùy theo đã xoay tới đâu. Nghiêng
+    // dọc luôn về 0.
     _releaseFromFlip = _flipAngle;
-    _releaseToFlip =
-        _flipAngle.abs() > pi / 2 ? (_flipAngle > 0 ? pi : -pi) : 0;
+    _releaseToFlip = (_flipAngle / pi).round() * pi;
     _releaseTiltX = _dragTiltX;
     _holdingCard = false;
     _releaseController.forward(from: 0);
@@ -258,9 +260,11 @@ class _AddCardScreenState extends State<AddCardScreen>
                         final tiltX = returning
                             ? _releaseTiltX * (1 - v)
                             : _dragTiltX;
-                        // Mặt trước hướng ra ngoài khi |góc| < 90°; quá
-                        // 90° thì mặt sau hướng ra ngoài (thẻ đang lật).
-                        final showFront = flip.abs() < pi / 2;
+                        // Mặt trước hướng ra ngoài khi cos(góc) > 0
+                        // (góc gần bội số chẵn của π); cos(góc) < 0 thì
+                        // mặt sau hướng ra ngoài — đúng cho bao nhiêu
+                        // vòng xoay cũng được.
+                        final showFront = cos(flip) > 0;
                         return Transform(
                           key: const Key('hold-tilt'),
                           transform: Matrix4.identity()

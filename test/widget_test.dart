@@ -263,4 +263,53 @@ void main() {
     expect(find.byKey(const Key('card-back')), findsNothing);
     expect(errors, isEmpty);
   });
+
+  // Hồi quy xoay 360° màn 02: kéo ngang liên tục đủ một vòng thì thẻ
+  // quay hết 360° — qua mặt sau rồi về lại mặt trước (mặt sau ẩn đi),
+  // buông ra nảy về đúng một vòng tròn (2π), đứng yên ở mặt trước.
+  testWidgets('Drag far enough to spin the card a full 360-degree turn',
+      (WidgetTester tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final oldOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.toString().contains('overflow')) errors.add(details);
+    };
+    addTearDown(() => FlutterError.onError = oldOnError);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ...CoreProvider.coreProviders,
+          ...CardProvider.cardProviders,
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigatorKey.currentState!.pushNamed(RouteNames.addCard);
+    await tester.pumpAndSettle();
+
+    final tiltFinder = find.byKey(const Key('hold-tilt'));
+    expect(tiltFinder, findsOneWidget);
+    final cardCenter = tester.getCenter(tiltFinder);
+    Matrix4 tiltMatrix() => tester.widget<Transform>(tiltFinder).transform;
+
+    // Kéo ngang 1400px bằng nhiều bước nhỏ: góc lật ~6.8 rad (hơn một
+    // vòng 2π ≈ 6.28) — đã qua mặt sau và về lại mặt trước.
+    final gesture = await tester.startGesture(cardCenter);
+    for (var i = 0; i < 140; i++) {
+      await gesture.moveBy(const Offset(10, 0));
+    }
+    await tester.pump();
+    // Đang ở mặt trước trở lại: mặt sau ẩn, ma trận hướng về trước
+    // (m00 = cos(góc) × 1.03 > 0; ở mặt sau thì m00 ≈ -1.03).
+    expect(find.byKey(const Key('card-back')), findsNothing);
+    expect(tiltMatrix().storage[0], greaterThan(0));
+
+    // Buông ra: nảy về đúng một vòng tròn (2π), đứng yên ở mặt trước.
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('card-back')), findsNothing);
+    expect(errors, isEmpty);
+  });
 }
