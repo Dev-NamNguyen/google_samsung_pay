@@ -181,16 +181,86 @@ void main() {
     Matrix4 tiltMatrix() => tester.widget<Transform>(tiltFinder).transform;
     expect(isAtRest(tiltMatrix()), isTrue);
 
-    // Giữ thẻ kéo chéo: nghiêng 3D theo tay.
+    // Giữ thẻ kéo chéo: nghiêng 3D theo tay. Kéo bằng nhiều bước nhỏ
+    // (như ngón tay thật) để gesture nhận đủ cập nhật; một cú nhảy
+    // lớn duy nhất có thể thua scroll view trong gesture arena.
     final gesture = await tester.startGesture(tester.getCenter(tiltFinder));
-    await gesture.moveBy(const Offset(60, -40));
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(10, -7));
+    }
     await tester.pump();
+    // m00 = cos(góc lật) × 1.03: chỉ zoom lúc giữ thì m00 = 1.03,
+    // nghiêng thật thì m00 < 1.02 — kiểm tra này bắt được cả trường
+    // hợp kéo không vào (chỉ zoom mà không xoay).
+    expect(tiltMatrix().storage[0], lessThan(1.02));
     expect(isAtRest(tiltMatrix()), isFalse);
 
     // Buông ra: lò xo trở về trạng thái bình thường.
     await gesture.up();
     await tester.pumpAndSettle();
     expect(isAtRest(tiltMatrix()), isTrue);
+    expect(errors, isEmpty);
+  });
+
+  // Hồi quy lật thẻ màn 02: kéo ngang đủ xa lật 180° ra mặt sau (dải từ,
+  // chữ ký, CVV), buông ra đứng yên ở mặt sau; kéo ngược lại lật về
+  // mặt trước. Mặt sau chỉ hiện khi thẻ đã lật quá 90°. Kéo bằng nhiều
+  // bước nhỏ như ngón tay thật (một cú nhảy lớn duy nhất có thể thua
+  // scroll view trong gesture arena); tâm thẻ lấy một lần lúc chưa lật
+  // vì getCenter trên Transform đã xoay 180° trả về điểm lệch.
+  testWidgets('Drag card far to flip to its back and back to front',
+      (WidgetTester tester) async {
+    final errors = <FlutterErrorDetails>[];
+    final oldOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      if (details.toString().contains('overflow')) errors.add(details);
+    };
+    addTearDown(() => FlutterError.onError = oldOnError);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ...CoreProvider.coreProviders,
+          ...CardProvider.cardProviders,
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigatorKey.currentState!.pushNamed(RouteNames.addCard);
+    await tester.pumpAndSettle();
+
+    final tiltFinder = find.byKey(const Key('hold-tilt'));
+    expect(tiltFinder, findsOneWidget);
+    final cardCenter = tester.getCenter(tiltFinder);
+    // Lúc đầu mặt trước: mặt sau đang ẩn.
+    expect(find.byKey(const Key('card-back')), findsNothing);
+
+    // Kéo ngang 400px: góc lật ~1.8 rad (> 90°) → mặt sau hiện ra.
+    var gesture = await tester.startGesture(cardCenter);
+    for (var i = 0; i < 40; i++) {
+      await gesture.moveBy(const Offset(10, 0));
+    }
+    await tester.pump();
+    expect(find.byKey(const Key('card-back')), findsOneWidget);
+
+    // Buông ra: nảy về mặt sau (±π), đứng yên ở đó.
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('card-back')), findsOneWidget);
+
+    // Kéo ngược lại 400px: góc về ~1.34 rad (< 90°) → mặt trước.
+    gesture = await tester.startGesture(cardCenter);
+    for (var i = 0; i < 40; i++) {
+      await gesture.moveBy(const Offset(-10, 0));
+    }
+    await tester.pump();
+    expect(find.byKey(const Key('card-back')), findsNothing);
+
+    // Buông ra: nảy về mặt trước (0).
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('card-back')), findsNothing);
     expect(errors, isEmpty);
   });
 }

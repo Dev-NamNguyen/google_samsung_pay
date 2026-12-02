@@ -221,6 +221,138 @@ class WhiteCard extends StatelessWidget {
   }
 }
 
+/// Mặt sau của thẻ trắng: dải từ đen, ô chữ ký + CVV, dùng khi lật thẻ
+/// ở màn 02 (kéo ngang đủ xa). Cùng kích thước và nền với [WhiteCard].
+class WhiteCardBack extends StatelessWidget {
+  const WhiteCardBack({
+    super.key,
+    this.holder = 'SOPHIA',
+    this.cvv = '•••',
+    this.width = double.infinity,
+    this.height = 200,
+  });
+
+  final String holder;
+  final String cvv;
+  final double width;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        gradient: whiteCardGradient,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.greyLight, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          // Dải từ đen chạy hết chiều ngang thẻ.
+          Positioned(
+            top: 24,
+            left: 0,
+            right: 0,
+            child: Container(height: 36, color: Colors.black),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.cardPadding),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 56),
+                Row(
+                  children: [
+                    // Ô chữ ký.
+                    Expanded(
+                      child: Container(
+                        height: 32,
+                        alignment: Alignment.centerLeft,
+                        padding:
+                            const EdgeInsets.symmetric(horizontal: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          border: Border.all(color: AppColors.greyLight),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          holder,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontStyle: FontStyle.italic,
+                            color: AppColors.greyText,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('CVV',
+                            style: TextStyle(
+                                fontSize: 9, color: AppColors.greyText)),
+                        Container(
+                          width: 56,
+                          height: 28,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            border: Border.all(color: AppColors.greyLight),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                          child: Text(
+                            cvv,
+                            style: const TextStyle(
+                                fontSize: 14, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const Spacer(),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('CHỦ THẺ',
+                            style: TextStyle(
+                                fontSize: 9, color: AppColors.greyText)),
+                        Text(holder,
+                            style: const TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700)),
+                      ],
+                    ),
+                    const Text(
+                      'SAMSUNG Pay',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.greyText,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// Vòng tick gradient lớn (màn 4 & 8).
 class GradientTick extends StatelessWidget {
   const GradientTick({super.key, required this.screen, this.size = 96});

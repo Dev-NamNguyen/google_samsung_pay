@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:google_samsung_pay/core/routes/route_names.dart';
 import 'package:flutter/services.dart';
@@ -35,11 +37,14 @@ class _AddCardScreenState extends State<AddCardScreen>
   late final Animation<double> _visaFan;
   late final Animation<double> _mcFan;
 
-  // Giữ thẻ để xoay xem: kéo để nghiêng 3D, buông ra lò xo trở về 0.
+  // Giữ thẻ để xoay xem: kéo để nghiêng 3D, buông ra lò xo trở về mặt
+  // gần nhất (trước 0 hoặc sau ±π). Kéo ngang quay quanh trục Y — kéo
+  // ít thì nghiêng, kéo đủ xa thì lật hẳn ra mặt sau.
   double _dragTiltX = 0.0;
-  double _dragTiltY = 0.0;
+  double _flipAngle = 0.0; // góc quay quanh trục Y, [-π, π]; ±π = mặt sau
   double _releaseTiltX = 0.0;
-  double _releaseTiltY = 0.0;
+  double _releaseFromFlip = 0.0;
+  double _releaseToFlip = 0.0;
   bool _holdingCard = false;
   late final AnimationController _releaseController;
   late final Animation<double> _releaseAnim;
@@ -84,11 +89,12 @@ class _AddCardScreenState extends State<AddCardScreen>
 
   void _onCardPanDown(DragDownDetails details) {
     setState(() {
-      // Giữ lại đúng độ nghiêng lúc chạm vào (kể cả khi đang nảy về),
-      // rồi dừng animation trở về để tay cầm quyền điều khiển.
-      final k = 1 - _releaseAnim.value;
-      _dragTiltX = _releaseTiltX * k;
-      _dragTiltY = _releaseTiltY * k;
+      // Giữ lại đúng góc lúc chạm vào (kể cả khi đang nảy về), rồi dừng
+      // animation trở về để tay cầm quyền điều khiển.
+      final v = _releaseAnim.value;
+      _flipAngle =
+          _releaseFromFlip + (_releaseToFlip - _releaseFromFlip) * v;
+      _dragTiltX = _releaseTiltX * (1 - v);
       _releaseController.stop();
       _releaseController.value = 0;
       _holdingCard = true;
@@ -97,20 +103,30 @@ class _AddCardScreenState extends State<AddCardScreen>
 
   void _onCardPanUpdate(DragUpdateDetails details) {
     setState(() {
-      // Kéo ngang xoay thẻ qua lại (trục Y), kéo dọc nghiêng lên xuống
-      // (trục X). Giới hạn ±0.6 rad để thẻ không lật quá đà.
-      _dragTiltY = (_dragTiltY + details.delta.dx * 0.005).clamp(-0.6, 0.6);
+      // Kéo ngang quay thẻ quanh trục Y (kéo ít nghiêng, kéo xa lật hẳn
+      // ra sau, tối đa 180°); kéo dọc nghiêng lên xuống, giới hạn ±0.6.
+      _flipAngle = (_flipAngle + details.delta.dx * 0.005).clamp(-pi, pi);
       _dragTiltX = (_dragTiltX - details.delta.dy * 0.005).clamp(-0.6, 0.6);
     });
   }
 
   void _releaseCard() {
     if (!_holdingCard) return;
+    // Buông tay: nảy về mặt gần nhất — quá 90° thì về mặt sau (±π),
+    // chưa tới thì về mặt trước (0). Nghiêng dọc luôn về 0.
+    _releaseFromFlip = _flipAngle;
+    _releaseToFlip =
+        _flipAngle.abs() > pi / 2 ? (_flipAngle > 0 ? pi : -pi) : 0;
     _releaseTiltX = _dragTiltX;
-    _releaseTiltY = _dragTiltY;
     _holdingCard = false;
     _releaseController.forward(from: 0);
   }
+
+  String get _displayHolder =>
+      _nameCtrl.text.isEmpty ? 'SOPHIA' : _nameCtrl.text.toUpperCase();
+
+  String get _displayCvv =>
+      _cvvCtrl.text.isEmpty ? '•••' : _cvvCtrl.text;
 
   String get _displayNumber {
     final digits = _numberCtrl.text.replaceAll(RegExp(r'\D'), '');
@@ -221,8 +237,9 @@ class _AddCardScreenState extends State<AddCardScreen>
                   dx: 0,
                   dy: 0,
                   rz: 0,
-                  // Giữ thẻ mới để xoay xem: kéo nghiêng 3D theo tay,
-                  // buông ra lò xo trở về trạng thái bình thường.
+                  // Giữ thẻ mới để xoay xem: kéo nghiêng 3D theo tay, kéo
+                  // đủ xa thì lật hẳn ra mặt sau; buông ra lò xo trở về
+                  // mặt gần nhất (trước hoặc sau).
                   child: GestureDetector(
                     onPanDown: _onCardPanDown,
                     onPanUpdate: _onCardPanUpdate,
@@ -233,21 +250,48 @@ class _AddCardScreenState extends State<AddCardScreen>
                       builder: (context, child) {
                         final returning =
                             _releaseController.value > 0 && !_holdingCard;
-                        final k =
-                            returning ? 1 - _releaseAnim.value : 1.0;
-                        final tiltX =
-                            returning ? _releaseTiltX * k : _dragTiltX;
-                        final tiltY =
-                            returning ? _releaseTiltY * k : _dragTiltY;
+                        final v = _releaseAnim.value;
+                        final flip = returning
+                            ? _releaseFromFlip +
+                                (_releaseToFlip - _releaseFromFlip) * v
+                            : _flipAngle;
+                        final tiltX = returning
+                            ? _releaseTiltX * (1 - v)
+                            : _dragTiltX;
+                        // Mặt trước hướng ra ngoài khi |góc| < 90°; quá
+                        // 90° thì mặt sau hướng ra ngoài (thẻ đang lật).
+                        final showFront = flip.abs() < pi / 2;
                         return Transform(
                           key: const Key('hold-tilt'),
                           transform: Matrix4.identity()
                             ..setEntry(3, 2, 0.0016)
                             ..rotateX(tiltX)
-                            ..rotateY(tiltY)
+                            ..rotateY(flip)
                             ..scale(_holdingCard ? 1.03 : 1.0),
                           alignment: Alignment.center,
-                          child: child,
+                          child: Stack(
+                            children: [
+                              Visibility(
+                                visible: showFront,
+                                child: child!,
+                              ),
+                              Visibility(
+                                visible: !showFront,
+                                // Mặt sau xoay sẵn 180° để khi thẻ lật
+                                // qua thì đọc đúng chiều, không bị ngược.
+                                child: Transform(
+                                  transform: Matrix4.rotationY(pi),
+                                  alignment: Alignment.center,
+                                  child: WhiteCardBack(
+                                    key: const Key('card-back'),
+                                    holder: _displayHolder,
+                                    cvv: _displayCvv,
+                                    width: 300,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         );
                       },
                       child: WhiteCard(
@@ -264,9 +308,7 @@ class _AddCardScreenState extends State<AddCardScreen>
                                     4)
                             : '••••',
                         cardNumber: _displayNumber,
-                        holder: _nameCtrl.text.isEmpty
-                            ? 'SOPHIA'
-                            : _nameCtrl.text.toUpperCase(),
+                        holder: _displayHolder,
                         expiry: _expiryCtrl.text.isEmpty
                             ? 'MM/YY'
                             : _expiryCtrl.text,
