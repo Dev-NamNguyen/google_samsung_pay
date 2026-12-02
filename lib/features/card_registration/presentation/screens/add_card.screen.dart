@@ -22,7 +22,7 @@ class AddCardScreen extends StatefulWidget {
 }
 
 class _AddCardScreenState extends State<AddCardScreen>
-    with TickerProviderStateMixin {
+    with SingleTickerProviderStateMixin {
   final _numberCtrl =
       TextEditingController(text: '4242 4242 4242 4242');
   final _nameCtrl = TextEditingController(text: 'SOPHIA');
@@ -36,19 +36,6 @@ class _AddCardScreenState extends State<AddCardScreen>
   late final Animation<double> _newFan;
   late final Animation<double> _visaFan;
   late final Animation<double> _mcFan;
-
-  // Giữ thẻ để xoay xem: kéo để nghiêng 3D, buông ra lò xo trở về mặt
-  // gần nhất (trước hoặc sau, bội số của π). Kéo ngang quay quanh trục
-  // Y không giới hạn — kéo ít thì nghiêng, kéo xa thì lật ra sau, kéo
-  // tiếp thì xoay đủ 360° về lại mặt trước, bao nhiêu vòng cũng được.
-  double _dragTiltX = 0.0;
-  double _flipAngle = 0.0; // góc quay quanh trục Y, không giới hạn
-  double _releaseTiltX = 0.0;
-  double _releaseFromFlip = 0.0;
-  double _releaseToFlip = 0.0;
-  bool _holdingCard = false;
-  late final AnimationController _releaseController;
-  late final Animation<double> _releaseAnim;
 
   @override
   void initState() {
@@ -76,60 +63,6 @@ class _AddCardScreenState extends State<AddCardScreen>
       ),
     );
     _fanController.forward();
-
-    // Animation buông tay: từ độ nghiêng lúc buông trở về 0 với độ nảy
-    // lò xo (elasticOut: vượt nhẹ qua 0 rồi mới ổn định).
-    _releaseController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 700),
-    );
-    _releaseAnim = Tween<double>(begin: 0, end: 1).animate(
-      CurvedAnimation(parent: _releaseController, curve: Curves.elasticOut),
-    );
-  }
-
-  void _onCardPanDown(DragDownDetails details) {
-    setState(() {
-      // Giữ lại đúng góc lúc chạm vào (kể cả khi đang nảy về), rồi dừng
-      // animation trở về để tay cầm quyền điều khiển.
-      final v = _releaseAnim.value;
-      _flipAngle =
-          _releaseFromFlip + (_releaseToFlip - _releaseFromFlip) * v;
-      _dragTiltX = _releaseTiltX * (1 - v);
-      _releaseController.stop();
-      _releaseController.value = 0;
-      _holdingCard = true;
-    });
-  }
-
-  void _onCardPanUpdate(DragUpdateDetails details) {
-    setState(() {
-      // Kéo ngang quay thẻ quanh trục Y không giới hạn (kéo ít nghiêng,
-      // kéo xa lật ra sau, kéo tiếp xoay đủ 360°); kéo dọc nghiêng lên
-      // xuống, giới hạn ±0.6.
-      _flipAngle += details.delta.dx * 0.005;
-      _dragTiltX = (_dragTiltX - details.delta.dy * 0.005).clamp(-0.6, 0.6);
-    });
-  }
-
-  void _releaseCard([double velocityX = 0]) {
-    if (!_holdingCard) return;
-    // Buông tay: nảy về mặt gần nhất — bội số của π gần nhất (0, ±π,
-    // ±2π, ...). Vuốt nhanh (flick, |vận tốc| > 600px/s) thì lật luôn
-    // sang mặt kia theo hướng vuốt, nhanh hơn (450ms thay vì 700ms).
-    // Nghiêng dọc luôn về 0.
-    _releaseFromFlip = _flipAngle;
-    if (velocityX.abs() > 600) {
-      final dir = velocityX > 0 ? 1 : -1;
-      _releaseToFlip = ((_flipAngle / pi).round() + dir) * pi;
-      _releaseController.duration = const Duration(milliseconds: 450);
-    } else {
-      _releaseToFlip = (_flipAngle / pi).round() * pi;
-      _releaseController.duration = const Duration(milliseconds: 700);
-    }
-    _releaseTiltX = _dragTiltX;
-    _holdingCard = false;
-    _releaseController.forward(from: 0);
   }
 
   String get _displayHolder =>
@@ -158,7 +91,6 @@ class _AddCardScreenState extends State<AddCardScreen>
   @override
   void dispose() {
     _fanController.dispose();
-    _releaseController.dispose();
     _numberCtrl.dispose();
     _nameCtrl.dispose();
     _expiryCtrl.dispose();
@@ -247,87 +179,36 @@ class _AddCardScreenState extends State<AddCardScreen>
                   dx: 0,
                   dy: 0,
                   rz: 0,
-                  // Giữ thẻ mới để xoay xem: kéo nghiêng 3D theo tay, kéo
-                  // đủ xa thì lật hẳn ra mặt sau; buông ra lò xo trở về
-                  // mặt gần nhất (trước hoặc sau). Vuốt nhanh thì lật
-                  // luôn sang mặt kia, không cần kéo hết quãng đường.
-                  child: GestureDetector(
-                    onPanDown: _onCardPanDown,
-                    onPanUpdate: _onCardPanUpdate,
-                    onPanEnd: (details) => _releaseCard(
-                        details.velocity.pixelsPerSecond.dx),
-                    onPanCancel: _releaseCard,
-                    child: AnimatedBuilder(
-                      animation: _releaseController,
-                      builder: (context, child) {
-                        final returning =
-                            _releaseController.value > 0 && !_holdingCard;
-                        final v = _releaseAnim.value;
-                        final flip = returning
-                            ? _releaseFromFlip +
-                                (_releaseToFlip - _releaseFromFlip) * v
-                            : _flipAngle;
-                        final tiltX = returning
-                            ? _releaseTiltX * (1 - v)
-                            : _dragTiltX;
-                        // Mặt trước hướng ra ngoài khi cos(góc) > 0
-                        // (góc gần bội số chẵn của π); cos(góc) < 0 thì
-                        // mặt sau hướng ra ngoài — đúng cho bao nhiêu
-                        // vòng xoay cũng được.
-                        final showFront = cos(flip) > 0;
-                        return Transform(
-                          key: const Key('hold-tilt'),
-                          transform: Matrix4.identity()
-                            ..setEntry(3, 2, 0.0016)
-                            ..rotateX(tiltX)
-                            ..rotateY(flip)
-                            ..scale(_holdingCard ? 1.03 : 1.0),
-                          alignment: Alignment.center,
-                          child: Stack(
-                            children: [
-                              Visibility(
-                                visible: showFront,
-                                child: child!,
-                              ),
-                              Visibility(
-                                visible: !showFront,
-                                // Mặt sau xoay sẵn 180° để khi thẻ lật
-                                // qua thì đọc đúng chiều, không bị ngược.
-                                child: Transform(
-                                  transform: Matrix4.rotationY(pi),
-                                  alignment: Alignment.center,
-                                  child: WhiteCardBack(
-                                    key: const Key('card-back'),
-                                    holder: _displayHolder,
-                                    cvv: _displayCvv,
-                                    width: 300,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                      child: WhiteCard(
-                        brand: isMastercard ? 'mastercard' : 'visa',
-                        last4: _numberCtrl.text
-                                    .replaceAll(RegExp(r'\D'), '')
-                                    .length >=
-                                4
-                            ? _numberCtrl.text
-                                .replaceAll(RegExp(r'\D'), '')
-                                .substring(_numberCtrl.text
-                                        .replaceAll(RegExp(r'\D'), '')
-                                        .length -
-                                    4)
-                            : '••••',
-                        cardNumber: _displayNumber,
-                        holder: _displayHolder,
-                        expiry: _expiryCtrl.text.isEmpty
-                            ? 'MM/YY'
-                            : _expiryCtrl.text,
-                        width: 300,
-                      ),
+                  // Thẻ mới tương tác (giữ kéo để xoay/lật, vuốt nhanh
+                  // để lật luôn): state xoay nằm riêng trong widget
+                  // này nên lúc kéo chỉ vẽ lại mỗi cái thẻ, không vẽ
+                  // lại cả màn hình.
+                  child: _HoldToFlipCard(
+                    front: WhiteCard(
+                      brand: isMastercard ? 'mastercard' : 'visa',
+                      last4: _numberCtrl.text
+                                  .replaceAll(RegExp(r'\D'), '')
+                                  .length >=
+                              4
+                          ? _numberCtrl.text
+                              .replaceAll(RegExp(r'\D'), '')
+                              .substring(_numberCtrl.text
+                                      .replaceAll(RegExp(r'\D'), '')
+                                      .length -
+                                  4)
+                          : '••••',
+                      cardNumber: _displayNumber,
+                      holder: _displayHolder,
+                      expiry: _expiryCtrl.text.isEmpty
+                          ? 'MM/YY'
+                          : _expiryCtrl.text,
+                      width: 300,
+                    ),
+                    back: WhiteCardBack(
+                      key: const Key('card-back'),
+                      holder: _displayHolder,
+                      cvv: _displayCvv,
+                      width: 300,
                     ),
                   ),
                 ),
@@ -491,6 +372,150 @@ class _ExpiryFormatter extends TextInputFormatter {
     return TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
+
+// ------------------------------------------------------------------
+// Thẻ mới tương tác (màn 02): giữ kéo để xoay/lật 360°, vuốt nhanh để
+// lật luôn sang mặt kia, buông ra lò xo về mặt gần nhất.
+// State xoay nằm riêng ở widget này nên lúc kéo chỉ setState ở đây —
+// chỉ vẽ lại mỗi cái thẻ, không vẽ lại cả màn hình (tránh lag).
+// ------------------------------------------------------------------
+class _HoldToFlipCard extends StatefulWidget {
+  const _HoldToFlipCard({required this.front, required this.back});
+
+  final Widget front;
+  final Widget back;
+
+  @override
+  State<_HoldToFlipCard> createState() => _HoldToFlipCardState();
+}
+
+class _HoldToFlipCardState extends State<_HoldToFlipCard>
+    with SingleTickerProviderStateMixin {
+  double _dragTiltX = 0.0;
+  double _flipAngle = 0.0; // góc quay quanh trục Y, không giới hạn
+  double _releaseTiltX = 0.0;
+  double _releaseFromFlip = 0.0;
+  double _releaseToFlip = 0.0;
+  bool _holdingCard = false;
+  late final AnimationController _releaseController;
+  late final Animation<double> _releaseAnim;
+
+  @override
+  void initState() {
+    super.initState();
+    // Animation buông tay: nảy gọn một nhịp rồi ổn định (easeOutBack),
+    // không rung nhiều nhịp như elasticOut nên không có cảm giác ì.
+    _releaseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    _releaseAnim = Tween<double>(begin: 0, end: 1).animate(
+      CurvedAnimation(parent: _releaseController, curve: Curves.easeOutBack),
+    );
+  }
+
+  @override
+  void dispose() {
+    _releaseController.dispose();
+    super.dispose();
+  }
+
+  void _onCardPanDown(DragDownDetails details) {
+    setState(() {
+      // Giữ lại đúng góc lúc chạm vào (kể cả khi đang nảy về), rồi dừng
+      // animation trở về để tay cầm quyền điều khiển.
+      final v = _releaseAnim.value;
+      _flipAngle =
+          _releaseFromFlip + (_releaseToFlip - _releaseFromFlip) * v;
+      _dragTiltX = _releaseTiltX * (1 - v);
+      _releaseController.stop();
+      _releaseController.value = 0;
+      _holdingCard = true;
+    });
+  }
+
+  void _onCardPanUpdate(DragUpdateDetails details) {
+    setState(() {
+      // Kéo ngang quay thẻ quanh trục Y không giới hạn (kéo ít nghiêng,
+      // kéo xa lật ra sau, kéo tiếp xoay đủ 360°); kéo dọc nghiêng lên
+      // xuống, giới hạn ±0.6.
+      _flipAngle += details.delta.dx * 0.005;
+      _dragTiltX = (_dragTiltX - details.delta.dy * 0.005).clamp(-0.6, 0.6);
+    });
+  }
+
+  void _releaseCard([double velocityX = 0]) {
+    if (!_holdingCard) return;
+    // Buông tay: nảy về mặt gần nhất — bội số của π gần nhất (0, ±π,
+    // ±2π, ...). Vuốt nhanh (flick, |vận tốc| > 600px/s) thì lật luôn
+    // sang mặt kia theo hướng vuốt, nhanh hơn (400ms thay vì 600ms).
+    // Nghiêng dọc luôn về 0.
+    _releaseFromFlip = _flipAngle;
+    if (velocityX.abs() > 600) {
+      final dir = velocityX > 0 ? 1 : -1;
+      _releaseToFlip = ((_flipAngle / pi).round() + dir) * pi;
+      _releaseController.duration = const Duration(milliseconds: 400);
+    } else {
+      _releaseToFlip = (_flipAngle / pi).round() * pi;
+      _releaseController.duration = const Duration(milliseconds: 600);
+    }
+    _releaseTiltX = _dragTiltX;
+    _holdingCard = false;
+    _releaseController.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onPanDown: _onCardPanDown,
+      onPanUpdate: _onCardPanUpdate,
+      onPanEnd: (details) =>
+          _releaseCard(details.velocity.pixelsPerSecond.dx),
+      onPanCancel: _releaseCard,
+      child: AnimatedBuilder(
+        animation: _releaseController,
+        builder: (context, child) {
+          final returning =
+              _releaseController.value > 0 && !_holdingCard;
+          final v = _releaseAnim.value;
+          final flip = returning
+              ? _releaseFromFlip + (_releaseToFlip - _releaseFromFlip) * v
+              : _flipAngle;
+          final tiltX =
+              returning ? _releaseTiltX * (1 - v) : _dragTiltX;
+          // Mặt trước hướng ra ngoài khi cos(góc) > 0 (góc gần bội số
+          // chẵn của π); cos(góc) < 0 thì mặt sau hướng ra ngoài — đúng
+          // cho bao nhiêu vòng xoay cũng được.
+          final showFront = cos(flip) > 0;
+          return Transform(
+            key: const Key('hold-tilt'),
+            transform: Matrix4.identity()
+              ..setEntry(3, 2, 0.0016)
+              ..rotateX(tiltX)
+              ..rotateY(flip)
+              ..scale(_holdingCard ? 1.03 : 1.0),
+            alignment: Alignment.center,
+            child: Stack(
+              children: [
+                Visibility(visible: showFront, child: widget.front),
+                Visibility(
+                  visible: !showFront,
+                  // Mặt sau xoay sẵn 180° để khi thẻ lật qua thì đọc
+                  // đúng chiều, không bị ngược.
+                  child: Transform(
+                    transform: Matrix4.rotationY(pi),
+                    alignment: Alignment.center,
+                    child: widget.back,
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
